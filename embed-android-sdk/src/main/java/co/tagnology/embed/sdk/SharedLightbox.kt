@@ -120,6 +120,16 @@ internal class SharedLightbox private constructor(
 
     private val hideSpinnerRunnable = Runnable { spinner.visibility = View.GONE }
 
+    /**
+     * Delivers the tapped item even if the page's `readyLB` never reaches us.
+     * readyLB can be posted before the event bridge is re-injected after the
+     * page reload that follows every close; the onPageFinished fallback only
+     * runs once, 1 s after the load, so a tap after that waited for a readyLB
+     * that never came and the lightbox stayed black with a spinner until it was
+     * closed and reopened (91APP 12 月測試回報：Android 偶發影片一直轉圈).
+     */
+    private val openFallbackDispatchRunnable = Runnable { dispatchPendingMessageIfNeeded("open_fallback") }
+
     private val overlay = FrameLayout(context).apply {
         layoutParams = ViewGroup.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
@@ -220,6 +230,15 @@ internal class SharedLightbox private constructor(
 
     fun isOpenFor(client: LightboxClient): Boolean = isVisible && activeClient === client
 
+    /** Test hook: the page finished loading but its readyLB has not arrived. */
+    internal fun markLoadedWithoutReadyForTest() {
+        isContentLoaded = true
+        isLightboxReady = false
+    }
+
+    internal val dispatchAttemptsForTest: Int get() = dispatchAttemptCount
+    internal val hasPendingMessageForTest: Boolean get() = pendingMessageJson != null
+
     fun open(client: LightboxClient, messageJson: String?, host: View) {
         if (overlay.parent == null && host.isAttachedToWindow) {
             // The slot that attached first may have left the window before its
@@ -237,6 +256,10 @@ internal class SharedLightbox private constructor(
         ViewCompat.requestApplyInsets(overlay)
         showSpinner()
         dispatchPendingMessageIfNeeded("show")
+        mainHandler.removeCallbacks(openFallbackDispatchRunnable)
+        if (pendingMessageJson != null) {
+            mainHandler.postDelayed(openFallbackDispatchRunnable, OPEN_FALLBACK_DISPATCH_MS)
+        }
     }
 
     /**
@@ -266,6 +289,7 @@ internal class SharedLightbox private constructor(
         pendingMessageJson = null
         overlay.visibility = View.GONE
         mainHandler.removeCallbacks(hideSpinnerRunnable)
+        mainHandler.removeCallbacks(openFallbackDispatchRunnable)
         spinner.visibility = View.GONE
         if (resetPage && !destroyed) {
             Log.d(TAG, "lightbox reload to reset page state")
@@ -291,7 +315,7 @@ internal class SharedLightbox private constructor(
     private fun dispatchPendingMessageIfNeeded(reason: String) {
         if (destroyed || !isVisible) return
         if (!isContentLoaded) return
-        if (!isLightboxReady && reason != "fallback") return
+        if (!isLightboxReady && reason != "fallback" && reason != "open_fallback") return
         val messageToSend = pendingMessageJson
         if (messageToSend.isNullOrBlank()) return
         if (dispatchAttemptCount >= maxDispatchAttempts) return
@@ -449,6 +473,7 @@ internal class SharedLightbox private constructor(
                     Log.d(TAG, "lightbox started url=$url")
                     evaluateJavascript(INJECT_EVENT_BRIDGE_JS, null)
                     evaluateJavascript(INJECT_HIDE_MEDIA_PLACEHOLDER_JS, null)
+                    evaluateJavascript(INJECT_LIGHTBOX_HIDE_SCROLLBAR_JS, null)
                     if (DEBUG_LIGHTBOX_FORCE_LAYOUT_FIX) {
                         evaluateJavascript(INJECT_LIGHTBOX_DEBUG_JS, null)
                     }
@@ -460,6 +485,7 @@ internal class SharedLightbox private constructor(
                     Log.d(TAG, "lightbox finished url=$url")
                     evaluateJavascript(INJECT_EVENT_BRIDGE_JS, null)
                     evaluateJavascript(INJECT_HIDE_MEDIA_PLACEHOLDER_JS, null)
+                    evaluateJavascript(INJECT_LIGHTBOX_HIDE_SCROLLBAR_JS, null)
                     evaluateJavascript(INJECT_LIGHTBOX_CLOSE_GUARD_JS, null)
                     if (DEBUG_LIGHTBOX_FORCE_LAYOUT_FIX) {
                         evaluateJavascript(INJECT_LIGHTBOX_OBSERVABILITY_JS, null)
@@ -502,6 +528,7 @@ internal class SharedLightbox private constructor(
         private const val TAG = "EmbedSDK"
         private const val SPINNER_HIDE_DELAY_MS = 150L
         private const val SPINNER_SAFETY_MS = 15_000L
+        internal const val OPEN_FALLBACK_DISPATCH_MS = 1_000L
 
         private val shared = HashMap<Key, SharedLightbox>()
 
