@@ -66,6 +66,12 @@ EmbedAndroidSDK.setLinkClickHandler(click -> {
 
 ## 變更記錄
 
+### v1.0.11（2026-12-01）
+
+- 修正：Lightbox 播放器右側出現間隙／白邊（91APP 12 月測試回報）。Lightbox 頁面的 `::-webkit-scrollbar { width: 5px }` 加上 `overflow-y: scroll`，讓 Android WebView 保留 5px 捲軸寬度，影片右側少了一截。SDK 改在 Lightbox 頁面隱藏捲軸，影片恢復滿版寬度（捲動不受影響）。
+- 修正：偶發點開影片後一直轉圈、需重開 App 或重開播放器數次才恢復（91APP 12 月測試回報）。關閉 Lightbox 後頁面會重新載入，頁面送出的 `readyLB` 偶爾沒被收到；此時若在頁面載入完成 1 秒後才點影片，點擊的內容永遠不會送進頁面。`open()` 改為等不到 `readyLB` 時 1 秒後仍送出。
+- 測試：`LightboxScrollbarTest`、`SharedLightboxTest`。
+
 ### v1.0.10（2026-11-26）
 
 - ⭐ **新增 `trackingUrl`**（說明見 [點擊追蹤網址 trackingUrl](#-點擊追蹤網址-trackingurlv1010-新增)）
@@ -173,18 +179,18 @@ EmbedAndroidSDK.setLinkClickHandler(click -> {
 
 本專案已加入 `jitpack.yml`，使用 JDK 17 建置 SDK module。
 
-### 發版步驟（v1.0.10）
+### 發版步驟（v1.0.11）
 
 ```bash
 git checkout main
 git pull --ff-only origin main
-git tag v1.0.10
-git push origin v1.0.10
+git tag v1.0.11
+git push origin v1.0.11
 ```
 
 到 JitPack 確認建置：
 
-- `https://jitpack.io/#tagnologytw/embed-android-sdk/v1.0.10`
+- `https://jitpack.io/#tagnologytw/embed-android-sdk/v1.0.11`
 
 ### 使用方式
 
@@ -195,7 +201,7 @@ maven { url = uri("https://jitpack.io") }
 
 ```kotlin
 // app module dependency
-implementation("com.github.tagnologytw:embed-android-sdk:v1.0.10")
+implementation("com.github.tagnologytw:embed-android-sdk:v1.0.11")
 ```
 
 ## 使用方式（SDK）

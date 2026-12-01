@@ -170,4 +170,49 @@ class SharedLightboxTest {
         assertFalse(isCleanPageClose("""{"eventType":"toggleLB","open":false,"reason":"close_zone_click"}"""))
         assertFalse(isCleanPageClose("not json"))
     }
+
+    /**
+     * 91APP 12 月測試回報：Android 偶發影片一直轉圈。After the reload that
+     * follows a close, the page's readyLB can be lost; a tap more than 1 s after
+     * the load then never delivered the item. open() must fall back on its own.
+     */
+    @Test
+    fun tapAfterLoadWithoutReadyLbStillDeliversTheItem() {
+        val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+        val host = newHost(activity)
+        val owner = RecordingClient()
+        val lightbox = SharedLightbox.acquire(activity, page, host)
+        val looper = shadowOf(Looper.getMainLooper())
+        looper.idle()
+        lightbox.markLoadedWithoutReadyForTest()
+
+        lightbox.open(owner, """{"eventType":"click"}""", host)
+        assertEquals("waits for readyLB first", 0, lightbox.dispatchAttemptsForTest)
+        assertTrue(lightbox.hasPendingMessageForTest)
+
+        looper.idleFor(java.time.Duration.ofMillis(SharedLightbox.OPEN_FALLBACK_DISPATCH_MS))
+        assertEquals("delivered without readyLB", 1, lightbox.dispatchAttemptsForTest)
+        assertFalse(lightbox.hasPendingMessageForTest)
+
+        SharedLightbox.release(lightbox, owner)
+    }
+
+    @Test
+    fun closingBeforeTheOpenFallbackCancelsIt() {
+        val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+        val host = newHost(activity)
+        val owner = RecordingClient()
+        val lightbox = SharedLightbox.acquire(activity, page, host)
+        val looper = shadowOf(Looper.getMainLooper())
+        looper.idle()
+        lightbox.markLoadedWithoutReadyForTest()
+
+        lightbox.open(owner, """{"eventType":"click"}""", host)
+        lightbox.dismiss("back")
+        looper.idleFor(java.time.Duration.ofMillis(SharedLightbox.OPEN_FALLBACK_DISPATCH_MS * 2))
+        assertEquals(0, lightbox.dispatchAttemptsForTest)
+        assertFalse(lightbox.hasPendingMessageForTest)
+
+        SharedLightbox.release(lightbox, owner)
+    }
 }

@@ -1568,6 +1568,31 @@ internal const val INJECT_LIGHTBOX_OBSERVABILITY_JS = """
 })();
 """
 
+/**
+ * Hides WebKit scrollbars in the lightbox page.
+ *
+ * The lightbox page styles `::-webkit-scrollbar { width: 5px }` globally and its
+ * scroll container is `overflow-y: scroll`. iOS WebKit draws overlay scrollbars,
+ * but Android WebView (Chromium) then reserves a 5 CSS px gutter, so the video
+ * box ends 5px short of the screen and a white strip shows on its right
+ * (91APP 12 月測試回報：Android 播放器右側間隙／白邊). Scrolling still works;
+ * only the scrollbar and its gutter go away.
+ */
+internal const val INJECT_LIGHTBOX_HIDE_SCROLLBAR_JS = """
+(function() {
+  var id = '__tagnology_android_lb_hide_scrollbar';
+  if (document.getElementById(id)) return;
+  var root = document.head || document.documentElement;
+  if (!root) return;
+  var style = document.createElement('style');
+  style.id = id;
+  style.textContent =
+    '* { scrollbar-width: none !important; }' +
+    '::-webkit-scrollbar { width: 0 !important; height: 0 !important; display: none !important; }';
+  root.appendChild(style);
+})();
+"""
+
 internal const val INJECT_LIGHTBOX_CLOSE_GUARD_JS = """
 (function() {
   if (window.__tagnologyCloseGuardInjected) return;
