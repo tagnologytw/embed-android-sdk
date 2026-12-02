@@ -145,6 +145,8 @@ internal object EmbedAnalyticsTracker {
         val infoWithCommon = JSONObject(info.toString())
             .put("page", page)
             .put("isMobile", true)
+            .put("channel", EmbedLogSource.CHANNEL)
+            .put("os", EmbedLogSource.OS)
 
         val payload = JSONObject()
             .put("host", host)

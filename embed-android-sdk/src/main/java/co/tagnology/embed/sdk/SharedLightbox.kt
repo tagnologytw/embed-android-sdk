@@ -95,6 +95,9 @@ internal fun isCleanPageClose(payloadJson: String): Boolean {
  * While the page has not yet shown the tapped content a native spinner is
  * drawn over the black overlay, so the wait never reads as a black screen.
  */
+internal fun buildLightboxUrl(canonicalPage: String): String =
+    "https://embed.tagnology.co/lightBox?${EmbedLogSource.QUERY}&page=$canonicalPage"
+
 internal class SharedLightbox private constructor(
     private val key: Key,
     context: Context,
@@ -102,7 +105,7 @@ internal class SharedLightbox private constructor(
     internal data class Key(val window: Any, val canonicalPage: String)
 
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val lightboxUrl = "https://embed.tagnology.co/lightBox?page=${key.canonicalPage}"
+    internal val lightboxUrl = buildLightboxUrl(key.canonicalPage)
     private val statusBarFallbackPx = getStatusBarHeightPx(context)
 
     private var refCount = 0
