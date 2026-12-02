@@ -84,6 +84,9 @@ class EmbedAnalyticsTrackerTest {
         val root = JSONObject(rawBody)
         assertEquals(expected, root.optString("action"))
         assertEquals("partnertest4.91app.com", root.optString("host"))
+        val info = root.getJSONObject("info")
+        assertEquals("app", info.optString("channel"))
+        assertEquals("android", info.optString("os"))
     }
 
     private fun assertFolderIds(rawBody: String, expectedIds: List<String>) {

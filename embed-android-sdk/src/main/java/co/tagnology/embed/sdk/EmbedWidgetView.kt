@@ -430,10 +430,10 @@ private fun LightboxOverlayHost(
     }
 }
 
-private fun buildEmbedDisplayUrl(widget: EmbedWidgetItem, pageUrl: String): String {
+internal fun buildEmbedDisplayUrl(widget: EmbedWidgetItem, pageUrl: String): String {
     val canonicalPage = canonicalizePageUrl(pageUrl)
     return buildString {
-        append("https://embed.tagnology.co/display?folderId=${widget.folderId}&page=$canonicalPage")
+        append("https://embed.tagnology.co/display?folderId=${widget.folderId}&${EmbedLogSource.QUERY}&page=$canonicalPage")
         if (widget.layout.equals("floatingmedia", ignoreCase = true)) {
             append("&fullScreen=true")
         }
