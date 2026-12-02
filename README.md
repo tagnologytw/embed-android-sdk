@@ -66,6 +66,14 @@ EmbedAndroidSDK.setLinkClickHandler(click -> {
 
 ## 變更記錄
 
+### v1.0.12（2026-12-02）
+
+- 數據追蹤帶來源裝置：SDK 送出的所有數據都會標記來自 Android App，Tagnology 後台的數據分析可切分網站／App。
+  - 原生紀錄（`PAGE_VIEW`、`EMBED_VIEW`、`DWELL_TIME`）的 `info` 加上 `channel: "app"`、`os: "android"`。
+  - 版位與 Lightbox 的 WebView 網址（`/display`、`/lightBox`）加上 `channel=app&os=android`，網頁送出的觀看、點擊、商品連結點擊等紀錄也會帶上同樣的來源。
+  - App 端不需改程式。舊版 SDK 的數據會被算在網站。
+- 測試：`EmbedAnalyticsTrackerTest`、`EmbedLogSourceUrlTest`。
+
 ### v1.0.11（2026-12-01）
 
 - 修正：Lightbox 播放器右側出現間隙／白邊（91APP 12 月測試回報）。Lightbox 頁面的 `::-webkit-scrollbar { width: 5px }` 加上 `overflow-y: scroll`，讓 Android WebView 保留 5px 捲軸寬度，影片右側少了一截。SDK 改在 Lightbox 頁面隱藏捲軸，影片恢復滿版寬度（捲動不受影響）。
@@ -179,18 +187,18 @@ EmbedAndroidSDK.setLinkClickHandler(click -> {
 
 本專案已加入 `jitpack.yml`，使用 JDK 17 建置 SDK module。
 
-### 發版步驟（v1.0.11）
+### 發版步驟（v1.0.12）
 
 ```bash
 git checkout main
 git pull --ff-only origin main
-git tag v1.0.11
-git push origin v1.0.11
+git tag v1.0.12
+git push origin v1.0.12
 ```
 
 到 JitPack 確認建置：
 
-- `https://jitpack.io/#tagnologytw/embed-android-sdk/v1.0.11`
+- `https://jitpack.io/#tagnologytw/embed-android-sdk/v1.0.12`
 
 ### 使用方式
 
@@ -201,7 +209,7 @@ maven { url = uri("https://jitpack.io") }
 
 ```kotlin
 // app module dependency
-implementation("com.github.tagnologytw:embed-android-sdk:v1.0.11")
+implementation("com.github.tagnologytw:embed-android-sdk:v1.0.12")
 ```
 
 ## 使用方式（SDK）
