@@ -51,8 +51,11 @@ import org.json.JSONObject
 import kotlin.math.max
 import kotlin.math.min
 
+/**
+ * Shows the widgets of one position on a product or category page (data from pageBundle).
+ * Call EmbedAndroidSDK.initialize(pageUrl, ...) first.
+ */
 @Composable
-@SuppressLint("SetJavaScriptEnabled")
 fun EmbedWidgetView(
     pageUrl: String,
     position: EmbedPosition,
@@ -62,14 +65,78 @@ fun EmbedWidgetView(
     onEvent: ((EmbedWidgetEvent) -> Unit)? = null,
     enableLightbox: Boolean = true,
 ) {
+    EmbedWidgetContent(
+        pageUrl = pageUrl,
+        position = position,
+        folderId = null,
+        modifier = modifier,
+        onError = onError,
+        onClick = onClick,
+        onEvent = onEvent,
+        enableLightbox = enableLightbox,
+    )
+}
+
+/**
+ * Shows one folder (content wall) where the App places this view, for 91APP home and custom
+ * pages (any page can use it). Call EmbedAndroidSDK.initialize(pageUrl, ...) first, the same as
+ * position views; initialize itself does not change.
+ *
+ * The view stays empty (height 0) and calls onError when the folder cannot be shown: not found,
+ * no media, FloatingMedia (not supported here), or the page is not initialized. Clicks report
+ * position CUSTOMIZED, and trackingUrl uses utm_medium=CUSTOMIZED. PAGE_VIEW, EMBED_VIEW and
+ * DWELL_TIME are sent for the folder by the SDK.
+ *
+ * folderId, pageUrl, onError and onClick are all required.
+ *
+ * @param folderId The folder (content wall) to show, as set up in the Tagnology backend.
+ * @param pageUrl The page this view is on; the same URL passed to initialize.
+ * @param onError Called when the folder cannot be shown; error.folderId is set.
+ * @param onClick Called when the widget is clicked, for the App's tracking.
+ */
+@Composable
+fun EmbedWidgetView(
+    folderId: String,
+    pageUrl: String,
+    onError: (EmbedWidgetLoadError) -> Unit,
+    onClick: (EmbedWidgetClick) -> Unit,
+    modifier: Modifier = Modifier,
+    onEvent: ((EmbedWidgetEvent) -> Unit)? = null,
+    enableLightbox: Boolean = true,
+) {
+    EmbedWidgetContent(
+        pageUrl = pageUrl,
+        position = EmbedPosition.CUSTOMIZED,
+        folderId = folderId.trim(),
+        modifier = modifier,
+        onError = onError,
+        onClick = onClick,
+        onEvent = onEvent,
+        enableLightbox = enableLightbox,
+    )
+}
+
+@Composable
+@SuppressLint("SetJavaScriptEnabled")
+private fun EmbedWidgetContent(
+    pageUrl: String,
+    position: EmbedPosition,
+    folderId: String?,
+    modifier: Modifier,
+    onError: ((EmbedWidgetLoadError) -> Unit)?,
+    onClick: ((EmbedWidgetClick) -> Unit)?,
+    onEvent: ((EmbedWidgetEvent) -> Unit)?,
+    enableLightbox: Boolean,
+) {
     val tag = "EmbedSDK"
+    val slot = folderId?.let { "folder:$it" } ?: position.name
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
     val canonicalPage = remember(pageUrl) { canonicalizePageUrl(pageUrl) }
     val configuration = LocalConfiguration.current
     val density = LocalDensity.current
     val screenWidthPx = with(density) { configuration.screenWidthDp.dp.toPx() }
     val screenHeightPx = with(density) { configuration.screenHeightDp.dp.toPx() }
-    var widgets by remember(pageUrl, position) { mutableStateOf<List<EmbedWidgetItem>>(emptyList()) }
+    var widgets by remember(pageUrl, slot) { mutableStateOf<List<EmbedWidgetItem>>(emptyList()) }
     var showLightbox by remember { mutableStateOf(false) }
     var lightboxMessageJson by remember { mutableStateOf<String?>(null) }
     var lastEventJson by remember { mutableStateOf<String?>(null) }
@@ -134,26 +201,33 @@ fun EmbedWidgetView(
         }
     }
 
-    LaunchedEffect(pageUrl, position) {
-        logLightbox("init hidden=true pageUrl=$pageUrl slot=$position")
-        val result = EmbedAndroidSDK.getWidgets(pageUrl = pageUrl, position = position)
+    LaunchedEffect(pageUrl, slot) {
+        logLightbox("init hidden=true pageUrl=$pageUrl slot=$slot")
+        val result = if (folderId != null) {
+            EmbedAndroidSDK.getFolderWidgets(pageUrl = pageUrl, folderId = folderId)
+        } else {
+            EmbedAndroidSDK.getWidgets(pageUrl = pageUrl, position = position)
+        }
         if (result.isSuccess) {
             widgets = result.getOrDefault(emptyList())
-            Log.d(tag, "render slot=$position widgets=${widgets.size} pageUrl=$pageUrl")
+            Log.d(tag, "render slot=$slot widgets=${widgets.size} pageUrl=$pageUrl")
         } else {
-            val message = result.exceptionOrNull()?.message.orEmpty()
+            val error = result.exceptionOrNull()
+            val message = error?.message.orEmpty()
             val statusCode = when {
+                error is EmbedLoadException -> error.statusCode
                 message.contains("428") -> 428
                 message.contains("204") -> 204
                 else -> 520
             }
-            Log.e(tag, "render fail slot=$position status=$statusCode message=$message")
+            Log.e(tag, "render fail slot=$slot status=$statusCode message=$message")
             onError?.invoke(
                 EmbedWidgetLoadError(
                     statusCode = statusCode,
                     message = message,
                     pageUrl = pageUrl,
                     position = position,
+                    folderId = folderId,
                 )
             )
         }

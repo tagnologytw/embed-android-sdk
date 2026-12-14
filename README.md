@@ -13,11 +13,12 @@ Tagnology Android 內容牆 SDK（電商頁面嵌入）
   - `ABOVE_FILTER`：分類頁過濾器上方
 - `demo` app（對齊 iOS `ectest` 的展示用途）
 - ⭐ **`trackingUrl`（v1.0.10 新增）**：點擊版位、點擊商品連結時回傳 SDK 組好完整 UTM 的網址，見 [點擊追蹤網址 trackingUrl](#-點擊追蹤網址-trackingurlv1010-新增)
+- ⭐ **首頁／自訂頁置入（v1.0.13 新增）**：App 自己決定位置，以 `EmbedWidgetView(folderId, pageUrl, onError, onClick)` 放內容牆，見 [首頁／自訂頁置入](#-首頁自訂頁置入v1013-新增)
 
 ## 專案結構
 
 - `embed-android-sdk/`：SDK module
-- `demo/`：示範 App
+- `demo/`：示範 App（首頁／自訂頁置入範例：`demo/src/main/java/co/tagnology/embed/demo/HomePageExample.kt`）
 - `../example-project/`：以 JitPack 依賴方式整合的最小範例（`useLocalSdk=true` 時改吃本機 SDK 原始碼）
 
 ## ⭐ 點擊追蹤網址 trackingUrl（v1.0.10 新增）
@@ -64,7 +65,116 @@ EmbedAndroidSDK.setLinkClickHandler(click -> {
 - `setLinkHandler` 照舊可用（收到原始網址），要拿 `trackingUrl` 請改用 `setLinkClickHandler`；兩者共用同一個 handler，以最後設定的為準。
 - 完整規則：[點擊版位](#widget-點擊-callback給-app-端自訂事件追蹤)、[點擊商品連結](#取得連結的-trackingurlsetlinkclickhandler)。
 
+## ⭐ 首頁／自訂頁置入（v1.0.13 新增）
+
+> 與 iOS SDK 1.0.22 行為相同。首頁與自訂頁沒有固定版位：**位置由 App 自己決定**，用 folderId 指定要放哪一面內容牆（與網頁版在首頁貼 `<div class="embed-tagnology" id="{folderId}">` 相同）。首頁與自訂頁**不支援影音浮窗**。
+
+**可執行範例（建議先跑一次）**：`demo` App 商品頁上方「前往首頁置入範例」，或直接開啟：
+
+```bash
+adb shell am start -n co.tagnology.embed.demo/.MainActivity --es startScreen home --ez nativeProductLinks true
+```
+
+首頁放了 3 面內容牆（精選動態、固定網格、櫥窗）與 1 個不支援的影音浮窗（只回 onError 204、不佔空間）；右上「追蹤紀錄」列出 App 收到的 onClick、商品連結 trackingUrl 與離開頁面事件；首頁底部可進入自訂頁。
+
+**Demo 程式碼位置**（repo：<https://github.com/tagnologytw/embed-android-sdk>，`main` 分支）：
+
+| 檔案 | 內容 |
+|---|---|
+| [`demo/src/main/java/co/tagnology/embed/demo/HomePageExample.kt`](https://github.com/tagnologytw/embed-android-sdk/blob/main/demo/src/main/java/co/tagnology/embed/demo/HomePageExample.kt) | 首頁與自訂頁置入範例：`initialize`、`EmbedWidgetView(folderId, ...)`、`notifyPageDidLeave()`、onError／onClick 與追蹤紀錄面板 |
+| [`demo/src/main/java/co/tagnology/embed/demo/MainActivity.kt`](https://github.com/tagnologytw/embed-android-sdk/blob/main/demo/src/main/java/co/tagnology/embed/demo/MainActivity.kt) | `setLinkClickHandler`：商品連結 trackingUrl（`utm_medium=LINK`）與開啟原生商品頁 |
+| [`demo/src/main/java/co/tagnology/embed/demo/EcommerceDemoPage.kt`](https://github.com/tagnologytw/embed-android-sdk/blob/main/demo/src/main/java/co/tagnology/embed/demo/EcommerceDemoPage.kt) | demo 入口：商品頁上方「前往首頁置入範例」按鈕 |
+
+### 串接步驟
+
+```kotlin
+// 1. 進頁時初始化（與商品頁相同），pageUrl 用首頁或自訂頁網址
+val error = EmbedAndroidSDK.initialize(
+    pageUrl = "https://{shop}/",        // 自訂頁例：https://{shop}/page/{id}
+    mid = mid,
+    secret = secret,
+    forceRefresh = true,
+)
+
+// 2. 初始化成功後，在版面中想放的位置放 EmbedWidgetView(folderId = ...)，一面牆一個，可放多個
+if (error == null) {
+    EmbedWidgetView(
+        folderId = "1qx9bub1mmuh2qe3",
+        pageUrl = "https://{shop}/",
+        onError = { err ->
+            // 內容牆不存在、沒有素材、是影音浮窗或頁面未初始化：view 高度為 0，不會留下空白
+            // err.folderId / err.statusCode / err.message
+        },
+        onClick = { click ->
+            // click.position == EmbedPosition.CUSTOMIZED
+            // click.trackingUrl：目前頁面網址 + UTM（utm_medium=CUSTOMIZED）
+        },
+        modifier = Modifier.fillMaxWidth(),
+    )
+}
+
+// 3. 離開頁面時（與商品頁相同）
+DisposableEffect(Unit) {
+    onDispose { EmbedAndroidSDK.notifyPageDidLeave() }
+}
+```
+
+參數（**全部必填**）：
+
+- `folderId`：要顯示的內容牆，於 Tagnology 後台建立。限 1–40 個英數字、`-` 或 `_`。
+- `pageUrl`：這個 view 所在的頁面，必須與 `initialize` 傳入的網址相同。
+- `onError`：內容牆無法顯示時呼叫，`error.folderId` 為該 folderId（見下方錯誤碼）。
+- `onClick`：內容牆被點擊時呼叫，給 App 做成效追蹤。
+
+`modifier`、`onEvent`、`enableLightbox` 為選填，與 position 版本相同。
+
+網址規則（`EmbedAndroidSDK.pageType(pageUrl)` 可查頁面類型）：
+
+| 網址 | 頁面 ID | `EmbedPageType` |
+|---|---|---|
+| `/SalePage/Index/{id}` | `{id}` | `PRODUCT` |
+| `/SalePageCategory/{id}` | `category_{id}` | `CATEGORY` |
+| `/`、`/v2/official` | `home` | `HOME` |
+| `/page/{id}` | `page_{id}` | `CUSTOM` |
+| 其他路徑 | `page_{路徑以 _ 相連}` | `CUSTOM` |
+
+### 錯誤碼（`EmbedWidgetView(folderId = ...)` 的 onError）
+
+| statusCode | 意義 | App 建議處理 |
+|---|---|---|
+| 204 | 內容牆不存在、方案到期、沒有素材，或是影音浮窗（首頁／自訂頁不支援） | 不需處理（view 高度已為 0） |
+| 408 | 查詢內容牆超過 10 秒 | 不需處理；下次進頁會重新查詢 |
+| 422 | folderId 格式錯誤 | 檢查 folderId |
+| 428 | 頁面尚未 `initialize`（或 `initialize` 失敗） | 先確認 `initialize` 回傳 null 再顯示 |
+| 500 | 其他伺服器／網路錯誤 | 不需處理；下次進頁會重新查詢 |
+
+### 數據追蹤（App 不需另外送事件）
+
+| 事件 | 送出時機 | 內容 |
+|---|---|---|
+| `PAGE_VIEW` | 內容牆載入成功（每面牆每次進頁一次） | `folderIds`、`page`（首頁或自訂頁網址） |
+| `EMBED_VIEW` | 內容牆進入畫面 | `folderId`、`embedLocation=CUSTOMIZED` |
+| `DWELL_TIME` | 離開頁面（`notifyPageDidLeave()`），停留超過 5 秒 | 每面牆一筆 `dwellTime`、`widgetDwellTime` |
+| 內容牆點擊 | `onClick` | `click.trackingUrl`：目前頁面網址 + UTM，`utm_medium=CUSTOMIZED` |
+| 商品連結點擊 | `EmbedAndroidSDK.setLinkClickHandler` | `click.trackingUrl`：商品連結 + UTM，`utm_medium=LINK`，`position=CUSTOMIZED` |
+
+- 換到下一頁 `initialize` 時，SDK 會先補送上一頁的 `DWELL_TIME`（每頁最多一次），App 晚一步呼叫 `notifyPageDidLeave()` 也不會重複送。
+- 這些紀錄都帶 `channel: "app"`、`os: "android"`，Tagnology 後台可切分網站／App。Logcat 搜尋 `[EmbedAnalytics]` 可看到送出內容。
+
 ## 變更記錄
+
+### v1.0.13（2026-12-14）
+
+- 新增：首頁／自訂頁置入（與 iOS SDK 1.0.22 相同）。見 [首頁／自訂頁置入](#-首頁自訂頁置入v1013-新增)。
+  - 新增 `EmbedWidgetView(folderId, pageUrl, onError, onClick)`（4 個參數皆必填）：App 自己決定位置放一面內容牆。SDK 以 `GET /widget/embedMedia?folderId=...&limit=1` 確認內容牆存在且有素材才顯示；不存在、沒有素材或是影音浮窗時高度為 0 並呼叫 `onError`（204）。
+  - `initialize` 支援首頁（`/`、`/v2/official` → `home`）與自訂頁（`/page/{id}` → `page_{id}`、其他路徑 → `page_{路徑}`）網址，先前回 422。`initialize` 的呼叫方式不變。
+  - 新增 `EmbedPageType` 與 `EmbedAndroidSDK.pageType(pageUrl)`。
+  - 新增 `EmbedPosition.CUSTOMIZED`：folderId 置入的內容牆在 `onClick`、`setLinkClickHandler` 回報的 `position`，及 `EMBED_VIEW` 的 `embedLocation`。若 App 對 `EmbedPosition` 寫了沒有 `else` 的 `when`，需補上這個值。
+  - `EmbedWidgetLoadError` 新增 `folderId`（folderId 版本的錯誤才有值）。
+  - 數據追蹤：folderId 置入的內容牆送 `PAGE_VIEW`、`EMBED_VIEW`（`embedLocation=CUSTOMIZED`）、`DWELL_TIME`；`forceRefresh` 重新初始化同一頁時會補回已放置的內容牆。
+- 改善：換到下一頁 `initialize` 時先補送上一頁的 `DWELL_TIME`（每頁最多一次、停留 5 秒以下不送），App 呼叫 `notifyPageDidLeave()` 的時機較晚也不會漏算。
+- `demo`：新增首頁／自訂頁置入範例 `HomePageExample.kt`，含數據追蹤示範。
+- 測試：`EmbedFolderPlacementTest`；`ExtractPageIdTest`、`EmbedAndroidSDKInitializeTest` 更新為新的網址規則。
 
 ### v1.0.12（2026-12-02）
 
@@ -187,18 +297,18 @@ EmbedAndroidSDK.setLinkClickHandler(click -> {
 
 本專案已加入 `jitpack.yml`，使用 JDK 17 建置 SDK module。
 
-### 發版步驟（v1.0.12）
+### 發版步驟（v1.0.13）
 
 ```bash
 git checkout main
 git pull --ff-only origin main
-git tag v1.0.12
-git push origin v1.0.12
+git tag v1.0.13
+git push origin v1.0.13
 ```
 
 到 JitPack 確認建置：
 
-- `https://jitpack.io/#tagnologytw/embed-android-sdk/v1.0.12`
+- `https://jitpack.io/#tagnologytw/embed-android-sdk/v1.0.13`
 
 ### 使用方式
 
@@ -209,7 +319,7 @@ maven { url = uri("https://jitpack.io") }
 
 ```kotlin
 // app module dependency
-implementation("com.github.tagnologytw:embed-android-sdk:v1.0.12")
+implementation("com.github.tagnologytw:embed-android-sdk:v1.0.13")
 ```
 
 ## 使用方式（SDK）
@@ -259,7 +369,7 @@ if (error == null) {
 
 | statusCode | errorCode | 來源 | 事件／意義 | App 建議處理 |
 |---|---|---|---|---|
-| 204 | — | `EmbedWidgetView` onError | 該版位沒有內容牆 | 隱藏該版位 |
+| 204 | — | `EmbedWidgetView` onError | 該版位沒有內容牆（folderId 版本：內容牆不存在、沒有素材或是影音浮窗） | 隱藏該版位 |
 | 403 | `APP_SDK_DISABLED` | `initialize` 回傳 | 商家未開通 App SDK 權限（Tagnology 後台「編輯權限」→ App SDK，預設關閉） | 不顯示任何版位、不要重試；請聯繫 Tagnology 開通 |
 | 408 | — | `initialize` 回傳 | 超過 `timeoutMs` 未取得頁面資料 | 不顯示版位 |
 | 422 | — | `initialize` 回傳 | `pageUrl` 無法解析或 `secret` 格式錯誤 | 檢查整合參數 |
@@ -270,13 +380,13 @@ if (error == null) {
 
 SDK 會送出 `POST {baseUrl}/widget/log`，事件如下：
 
-- `PAGE_VIEW`：`initialize` 成功且 `pageBundle` 非空時，單次 page session 送一次。
+- `PAGE_VIEW`：`initialize` 成功且 `pageBundle` 非空時，單次 page session 送一次；`EmbedWidgetView(folderId = ...)` 的內容牆載入成功時，每面牆每次進頁送一次。
 - `EMBED_VIEW`：widget 在 viewport 內可見比例達門檻後送出（同一 folderId 去重）。
 - `DWELL_TIME`：離開頁面時計算並送出，包含 `dwellTime` 與 `widgetDwellTime`。
 
 注意事項：
 
-- `pageBundle` 為空時，會跳過 `PAGE_VIEW` / `EMBED_VIEW` / `DWELL_TIME`。
+- `pageBundle` 為空且頁面沒有 `EmbedWidgetView(folderId = ...)` 時，會跳過 `PAGE_VIEW` / `EMBED_VIEW` / `DWELL_TIME`。
 - `DWELL_TIME` 只會在停留時間大於 5000ms 時送出。
 - 切換頁面時請額外呼叫 `notifyPageDidLeave`，確保停留時間正確結算。
 
@@ -470,6 +580,8 @@ adb shell am start -n co.tagnology.embed.demo/.MainActivity --ez nativeProductLi
 2. `詳細資訊上方` -> `BELOW_MAIN_PRODUCT_INFO`
 3. `相關推薦上方` -> `ABOVE_RECOMMENDATION`
 4. `分類頁過濾器上方` -> `ABOVE_FILTER`
+
+首頁／自訂頁（App 自己決定位置，`EmbedWidgetView(folderId = ...)`）見 `HomePageExample.kt`。
 
 ## 浮窗影音（FloatingMedia）
 

@@ -76,6 +76,22 @@ object EmbedAndroidSDK {
     private val lock = Mutex()
     private val pageBundleCache = mutableMapOf<String, List<EmbedWidgetItem>>()
     private val mockPageBundle = mutableMapOf<String, List<EmbedWidgetItem>>()
+    private val baseUrlByPage = mutableMapOf<String, String>()
+
+    /**
+     * Folder lookups for EmbedWidgetView(folderId = ...), shared by views of the same folder.
+     * Cleared whenever initialize requests a page again, so forceRefresh also refreshes folders.
+     */
+    private val folderLookupCache = mutableMapOf<String, EmbedFolderLookup>()
+
+    /**
+     * Folders shown with EmbedWidgetView(folderId = ...) per page URL. A later initialize of the
+     * same page (e.g. forceRefresh on return) adds them back to analytics before the views reload.
+     */
+    private val placedFolders = mutableMapOf<String, List<EmbedWidgetItem>>()
+
+    /** Time limit for one folder lookup of EmbedWidgetView(folderId = ...). */
+    internal const val FOLDER_LOOKUP_TIMEOUT_MS = 10_000L
 
     /**
      * Initializes embed data for the current page. Call it before showing EmbedWidgetView.
@@ -119,8 +135,15 @@ object EmbedAndroidSDK {
                     baseUrl = baseUrl,
                     forceNewSession = forceRefresh,
                 )
+                placedFolders[pageUrl]?.let { EmbedAnalyticsTracker.addFolders(it, pageUrl = pageUrl, baseUrl = baseUrl) }
                 return@withContext null
             }
+        }
+
+        // A new request for the page: folders are looked up again too.
+        lock.withLock {
+            folderLookupCache.clear()
+            baseUrlByPage[pageUrl] = baseUrl
         }
 
         mockPageBundle[pageUrl]?.let { mocked ->
@@ -132,6 +155,7 @@ object EmbedAndroidSDK {
                 baseUrl = baseUrl,
                 forceNewSession = forceRefresh,
             )
+            lock.withLock { placedFolders[pageUrl] }?.let { EmbedAnalyticsTracker.addFolders(it, pageUrl = pageUrl, baseUrl = baseUrl) }
             return@withContext null
         }
 
@@ -161,6 +185,7 @@ object EmbedAndroidSDK {
                 baseUrl = baseUrl,
                 forceNewSession = forceRefresh,
             )
+            lock.withLock { placedFolders[pageUrl] }?.let { EmbedAnalyticsTracker.addFolders(it, pageUrl = pageUrl, baseUrl = baseUrl) }
             null
         } else {
             val exception = result.exceptionOrNull()
@@ -210,9 +235,95 @@ object EmbedAndroidSDK {
         Result.success(filtered)
     }
 
+    /**
+     * Data for EmbedWidgetView(folderId = ...): one folder the App placed itself (home and custom
+     * pages; any page can use it). The page must be initialized first, like position views; the
+     * folder is then checked with /widget/embedMedia and shown only when it has media.
+     * FloatingMedia folders are not supported here and return 204.
+     *
+     * Failures carry an [EmbedLoadException] with the statusCode: 422 invalid folderId,
+     * 428 not initialized, 204 not found / no media / FloatingMedia, 408 timeout, 500 other errors.
+     */
+    suspend fun getFolderWidgets(
+        pageUrl: String,
+        folderId: String,
+    ): Result<List<EmbedWidgetItem>> = withContext(Dispatchers.IO) {
+        val trimmedId = folderId.trim()
+        if (!EmbedApi.isValidFolderId(trimmedId)) {
+            Log.e(TAG, "getFolderWidgets fail status=422 folderId=$folderId")
+            return@withContext Result.failure<List<EmbedWidgetItem>>(
+                EmbedLoadException(422, "folderId 格式錯誤：限 1-40 個英數字、'-' 或 '_'，statusCode=422")
+            )
+        }
+        val baseUrl = lock.withLock {
+            if (!pageBundleCache.containsKey(pageUrl)) null else baseUrlByPage[pageUrl] ?: DEFAULT_BASE_URL
+        } ?: run {
+            Log.e(TAG, "getFolderWidgets fail status=428 pageUrl=$pageUrl folderId=$trimmedId")
+            return@withContext Result.failure<List<EmbedWidgetItem>>(EmbedLoadException(428, "尚未 initialize，statusCode=428"))
+        }
+
+        val lookup = lock.withLock { folderLookupCache[trimmedId] } ?: run {
+            val fetched = withDeadline<Result<EmbedFolderLookup>>(FOLDER_LOOKUP_TIMEOUT_MS) {
+                EmbedApi.fetchFolderLookup(baseUrl, trimmedId, FOLDER_LOOKUP_TIMEOUT_MS.toInt())
+            } ?: return@withContext Result.failure<List<EmbedWidgetItem>>(
+                EmbedLoadException(408, "embedMedia 超過 ${FOLDER_LOOKUP_TIMEOUT_MS}ms 未回應，statusCode=408")
+            ).also { Log.e(TAG, "getFolderWidgets fail status=408 folderId=$trimmedId") }
+            // A failed lookup is not kept, so the next load asks again.
+            val value = fetched.getOrElse { error ->
+                val status = if (error is SocketTimeoutException) 408 else 500
+                Log.e(TAG, "getFolderWidgets fail status=$status folderId=$trimmedId error=${error.message}")
+                return@withContext Result.failure<List<EmbedWidgetItem>>(EmbedLoadException(status, "${error.message ?: "embedMedia 失敗"}，statusCode=$status"))
+            }
+            lock.withLock { folderLookupCache[trimmedId] = value }
+            value
+        }
+
+        when (lookup.outcome) {
+            EmbedFolderLookup.Outcome.NOT_FOUND -> {
+                Log.w(TAG, "getFolderWidgets empty status=204 folderId=$trimmedId reason=not_found")
+                return@withContext Result.failure<List<EmbedWidgetItem>>(EmbedLoadException(204, "內容牆 $trimmedId 不存在或方案已到期，statusCode=204"))
+            }
+            EmbedFolderLookup.Outcome.NO_MEDIA -> {
+                Log.w(TAG, "getFolderWidgets empty status=204 folderId=$trimmedId reason=no_media")
+                return@withContext Result.failure<List<EmbedWidgetItem>>(EmbedLoadException(204, "內容牆 $trimmedId 沒有內容，statusCode=204"))
+            }
+            EmbedFolderLookup.Outcome.AVAILABLE -> Unit
+        }
+        if (lookup.layout.equals("floatingmedia", ignoreCase = true)) {
+            Log.w(TAG, "getFolderWidgets empty status=204 folderId=$trimmedId reason=floating_media")
+            return@withContext Result.failure<List<EmbedWidgetItem>>(
+                EmbedLoadException(204, "浮窗影音內容牆 $trimmedId 不支援 EmbedWidgetView(folderId)，statusCode=204")
+            )
+        }
+
+        val widget = EmbedWidgetItem(
+            folderId = trimmedId,
+            folderName = lookup.folderName ?: "內容牆",
+            position = EmbedPosition.CUSTOMIZED,
+            layout = lookup.layout,
+            clickUrl = pageUrl,
+            embedLocation = EmbedTrackingUrl.DEFAULT_MEDIUM,
+        )
+        lock.withLock {
+            placedFolders[pageUrl] = placedFolders[pageUrl].orEmpty().filterNot { it.folderId == trimmedId } + widget
+        }
+        EmbedAnalyticsTracker.addFolders(listOf(widget), pageUrl = pageUrl, baseUrl = baseUrl)
+        Log.d(TAG, "getFolderWidgets success folderId=$trimmedId layout=${lookup.layout} pageUrl=$pageUrl")
+        Result.success(listOf(widget))
+    }
+
     suspend fun clearCache(pageUrl: String? = null) = withContext(Dispatchers.IO) {
         lock.withLock {
-            if (pageUrl == null) pageBundleCache.clear() else pageBundleCache.remove(pageUrl)
+            if (pageUrl == null) {
+                pageBundleCache.clear()
+                placedFolders.clear()
+                baseUrlByPage.clear()
+            } else {
+                pageBundleCache.remove(pageUrl)
+                placedFolders.remove(pageUrl)
+                baseUrlByPage.remove(pageUrl)
+            }
+            folderLookupCache.clear()
         }
     }
 
@@ -255,26 +366,72 @@ object EmbedAndroidSDK {
      * extractPageIdFromPageUrl:
      *  - /SalePage/Index/{id}   -> "{id}"
      *  - /SalePageCategory/{id} -> "category_{id}"
-     * Path segment matching is case-insensitive.
+     *  - / or /v2/official      -> "home"（首頁）
+     *  - /page/{id}             -> "page_{id}"（自訂頁）
+     *  - any other path         -> "page_{path joined by _}"（自訂頁）
+     * Path segment matching is case-insensitive. Home and custom pages have no widgets in
+     * pageBundle: the App places them with EmbedWidgetView(folderId = ...). A SalePage /
+     * SalePageCategory URL without an id is invalid.
      */
-    internal fun extractPageId(pageUrl: String): String? {
+    internal fun extractPageId(pageUrl: String): String? = resolvePage(pageUrl)?.first
+
+    /** The kind of 91APP page a URL is, by the rules of extractPageId; null when it cannot be initialized. */
+    @JvmStatic
+    fun pageType(pageUrl: String): EmbedPageType? = resolvePage(pageUrl)?.second
+
+    private fun resolvePage(pageUrl: String): Pair<String, EmbedPageType>? {
         return runCatching {
-            val components = URL(pageUrl).path.split("/").filter { it.isNotEmpty() }
+            val url = URL(pageUrl)
+            // Decoded like the iOS SDK's URL.pathComponents ("a%20b" -> "a b").
+            val components = url.path.split("/").filter { it.isNotEmpty() }.map(::decodePathSegment)
             val lowercased = components.map { it.lowercase() }
 
             val indexPosition = lowercased.indexOf("index")
             if (indexPosition != -1 && indexPosition + 1 < components.size) {
-                return@runCatching components[indexPosition + 1]
+                return@runCatching components[indexPosition + 1] to EmbedPageType.PRODUCT
             }
 
             val categoryPosition = lowercased.indexOf("salepagecategory")
             if (categoryPosition != -1 && categoryPosition + 1 < components.size) {
                 // Category pages must carry the "category_" prefix to match the web
                 // side's getPageInfo lookup key; a bare id returns an empty pageBundle.
-                return@runCatching "category_" + components[categoryPosition + 1]
+                return@runCatching "category_" + components[categoryPosition + 1] to EmbedPageType.CATEGORY
             }
 
-            null
+            // Home and custom pages need a real shop URL; a product or category URL
+            // missing its id stays invalid instead of turning into a custom page.
+            val scheme = url.protocol.lowercase()
+            if (scheme != "http" && scheme != "https") return@runCatching null
+            if (url.host.isNullOrEmpty()) return@runCatching null
+            if ("salepage" in lowercased || "salepagecategory" in lowercased) return@runCatching null
+
+            var rest = components
+            if (rest.firstOrNull()?.lowercase() == "v2") rest = rest.drop(1)
+            if (rest.firstOrNull()?.lowercase() == "official") rest = rest.drop(1)
+            if (rest.isEmpty()) return@runCatching "home" to EmbedPageType.HOME
+
+            val pagePosition = rest.indexOfFirst { it.lowercase() == "page" }
+            if (pagePosition != -1 && pagePosition + 1 < rest.size) {
+                return@runCatching "page_" + sanitizedPageKey(rest.drop(pagePosition + 1)) to EmbedPageType.CUSTOM
+            }
+            "page_" + sanitizedPageKey(rest) to EmbedPageType.CUSTOM
         }.getOrNull()
+    }
+
+    private fun decodePathSegment(segment: String): String =
+        runCatching { java.net.URLDecoder.decode(segment.replace("+", "%2B"), "UTF-8") }.getOrDefault(segment)
+
+    /** Same as the iOS SDK: letters, digits, '-' and '_' kept, anything else becomes '-', at most 100 characters. */
+    private fun sanitizedPageKey(parts: List<String>): String {
+        val joined = parts.joinToString("_")
+        val builder = StringBuilder()
+        var i = 0
+        while (i < joined.length) {
+            val codePoint = joined.codePointAt(i)
+            builder.append(if (Character.isLetterOrDigit(codePoint) || codePoint == '-'.code || codePoint == '_'.code) String(Character.toChars(codePoint)) else "-")
+            i += Character.charCount(codePoint)
+        }
+        val key = builder.toString()
+        return if (key.codePointCount(0, key.length) <= 100) key else key.substring(0, key.offsetByCodePoints(0, 100))
     }
 }

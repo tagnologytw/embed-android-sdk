@@ -46,11 +46,14 @@ private enum class DemoScreen {
     OTHER,
     FLOATING,
     RECYCLER,
+    HOME,
 }
 
 @Composable
-fun EcommerceDemoPage() {
-    var screen by remember { mutableStateOf(DemoScreen.PRODUCT) }
+fun EcommerceDemoPage(startScreen: String? = null) {
+    var screen by remember {
+        mutableStateOf(if (startScreen == "home") DemoScreen.HOME else DemoScreen.PRODUCT)
+    }
     when (screen) {
         DemoScreen.PRODUCT -> ProductDemoScreen(
             onGoOtherPage = {
@@ -65,6 +68,13 @@ fun EcommerceDemoPage() {
                 EmbedAndroidSDK.notifyPageDidLeave()
                 screen = DemoScreen.RECYCLER
             },
+            onGoHomePage = {
+                EmbedAndroidSDK.notifyPageDidLeave()
+                screen = DemoScreen.HOME
+            },
+        )
+        DemoScreen.HOME -> HomePageExampleScreen(
+            onBack = { screen = DemoScreen.PRODUCT }
         )
         DemoScreen.OTHER -> OtherDemoScreen(
             onBackToProduct = {
@@ -91,6 +101,7 @@ private fun ProductDemoScreen(
     onGoOtherPage: () -> Unit,
     onGoFloatingPage: () -> Unit,
     onGoRecyclerPage: () -> Unit,
+    onGoHomePage: () -> Unit,
 ) {
     val pageUrl = "https://partnertest7.91app.com/SalePage/Index/9394400"
     val mid = "41461"
@@ -150,6 +161,12 @@ private fun ProductDemoScreen(
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             HeaderCard()
+            SectionCard(
+                title = "首頁／自訂頁置入範例（v1.0.13）",
+                subtitle = "App 自己決定位置，用 EmbedWidgetView(folderId, pageUrl, onError, onClick) 放內容牆，含數據追蹤示範"
+            ) {
+                Button(onClick = onGoHomePage) { Text("前往首頁置入範例") }
+            }
             SectionCard(
                 title = "DWELL_TIME 測試",
                 subtitle = "停留超過 5 秒後點下方按鈕，切頁時會呼叫 notifyPageDidLeave()"

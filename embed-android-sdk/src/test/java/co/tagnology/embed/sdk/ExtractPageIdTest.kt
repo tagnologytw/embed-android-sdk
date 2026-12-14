@@ -93,13 +93,20 @@ class ExtractPageIdTest {
     fun unextractableUrlShouldReturnNull() {
         listOf(
             "",
-            "https://shop.example.com/",
-            "https://shop.example.com/AboutUs",
+            "ftp://shop.example.com/AboutUs",
             "https://shop.example.com/SalePageCategory",
             "https://shop.example.com/SalePageCategory/",
             "https://shop.example.com/SalePage/Index",
         ).forEach { pageUrl ->
             assertNull(pageUrl, EmbedAndroidSDK.extractPageId(pageUrl))
         }
+    }
+
+    // Home and custom pages (1.0.13 起，與 iOS 1.0.22 相同)
+
+    @Test
+    fun homeAndCustomPagesShouldReturnTheirIds() {
+        assertEquals("home", EmbedAndroidSDK.extractPageId("https://shop.example.com/"))
+        assertEquals("page_AboutUs", EmbedAndroidSDK.extractPageId("https://shop.example.com/AboutUs"))
     }
 }

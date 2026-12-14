@@ -20,8 +20,68 @@ import javax.crypto.spec.SecretKeySpec
 internal class AppSdkDisabledException :
     IllegalStateException("App SDK 未開通（errorCode=${EmbedAndroidSDK.ERROR_CODE_APP_SDK_DISABLED}）")
 
+/** What /widget/embedMedia says about a folder the App placed with EmbedWidgetView(folderId = ...). */
+internal data class EmbedFolderLookup(
+    val outcome: Outcome,
+    val folderName: String? = null,
+    val layout: String? = null,
+) {
+    enum class Outcome {
+        /** The folder exists and has media to show. */
+        AVAILABLE,
+        /** The folder exists but has no media (or none is visible now). */
+        NO_MEDIA,
+        /** The folder does not exist, or its merchant's subscription expired (HTTP 404). */
+        NOT_FOUND,
+    }
+}
+
 internal object EmbedApi {
     private const val TAG = "EmbedSDK"
+    private val FOLDER_ID_PATTERN = Regex("^[A-Za-z0-9_-]{1,40}$")
+
+    /** folderIds the web script accepts for embed containers. */
+    fun isValidFolderId(folderId: String): Boolean = FOLDER_ID_PATTERN.matches(folderId)
+
+    /**
+     * Calls GET /widget/embedMedia (the same cacheable request the /display page makes) to check
+     * a folder placed with EmbedWidgetView(folderId = ...). limit=1 is enough to know there is media.
+     */
+    fun fetchFolderLookup(baseUrl: String, folderId: String, timeoutMs: Int = 10_000): Result<EmbedFolderLookup> {
+        return runCatching {
+            require(isValidFolderId(folderId)) { "folderId 格式錯誤" }
+            val endpoint = "${baseUrl.trimEnd('/')}/widget/embedMedia?folderId=$folderId&limit=1"
+            Log.d(TAG, "fetchFolderLookup endpoint=$endpoint")
+            val connection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = timeoutMs
+                readTimeout = timeoutMs
+            }
+            try {
+                val statusCode = connection.responseCode
+                val body = if (statusCode in 200..299) {
+                    connection.inputStream.bufferedReader().use { it.readText() }
+                } else {
+                    null
+                }
+                parseFolderLookup(statusCode, body)
+            } finally {
+                connection.disconnect()
+            }
+        }
+    }
+
+    internal fun parseFolderLookup(statusCode: Int, body: String?): EmbedFolderLookup {
+        if (statusCode == 404) return EmbedFolderLookup(EmbedFolderLookup.Outcome.NOT_FOUND)
+        check(statusCode in 200..299 && body != null) { "embedMedia API error status=$statusCode" }
+        val root = JSONObject(body)
+        val hasMedia = (root.optJSONArray("mediaList")?.length() ?: 0) > 0
+        return EmbedFolderLookup(
+            outcome = if (hasMedia) EmbedFolderLookup.Outcome.AVAILABLE else EmbedFolderLookup.Outcome.NO_MEDIA,
+            folderName = root.optString("folderName").ifBlank { null },
+            layout = root.optJSONObject("setting")?.optString("layout")?.ifBlank { null },
+        )
+    }
     fun fetchPageBundle(
         baseUrl: String,
         pageUrl: String,
@@ -111,7 +171,9 @@ internal object EmbedApi {
                     null
                 } ?: continue
             } else {
-                runCatching { EmbedPosition.valueOf(embedLocation) }.getOrNull() ?: continue
+                // CUSTOMIZED folders are placed by the App with EmbedWidgetView(folderId = ...), not by position.
+                runCatching { EmbedPosition.valueOf(embedLocation) }.getOrNull()
+                    ?.takeIf { it != EmbedPosition.CUSTOMIZED } ?: continue
             }
 
             Log.d(
