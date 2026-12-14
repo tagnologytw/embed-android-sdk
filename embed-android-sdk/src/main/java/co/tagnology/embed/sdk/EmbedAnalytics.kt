@@ -25,6 +25,7 @@ internal object EmbedAnalyticsTracker {
     private var folderIds: List<String> = emptyList()
     private var loggedEmbedFolderIds: MutableSet<String> = mutableSetOf()
     private var hasLoggedPageView = false
+    private var pageViewFolderIds: MutableSet<String> = mutableSetOf()
     private var startTimeMs: Long? = null
     private var startWidgetTimeMs: Long? = null
     private var dwellTimeSent = false
@@ -40,6 +41,13 @@ internal object EmbedAnalyticsTracker {
     ) {
         val isNewPage = currentPageUrl != pageUrl
         if (isNewPage || forceNewSession) {
+            // Starting another page (or re-entering this one) ends the previous page session.
+            // The App's notifyPageDidLeave() can run after the next page has already been
+            // initialized, so the previous page's DWELL_TIME is sent here first.
+            // endPageIfNeeded sends it at most once and skips stays of 5 seconds or less.
+            if (currentPageUrl != null) {
+                endPageIfNeeded(baseUrl = currentBaseUrl ?: baseUrl)
+            }
             currentPageUrl = pageUrl
             currentHost = Uri.parse(pageUrl).host
             currentBaseUrl = baseUrl
@@ -47,6 +55,7 @@ internal object EmbedAnalyticsTracker {
             folderIds = emptyList()
             loggedEmbedFolderIds = mutableSetOf()
             hasLoggedPageView = false
+            pageViewFolderIds = mutableSetOf()
             startTimeMs = nowMs()
             startWidgetTimeMs = null
             dwellTimeSent = false
@@ -65,12 +74,40 @@ internal object EmbedAnalyticsTracker {
 
         if (!hasLoggedPageView && folderIds.isNotEmpty()) {
             hasLoggedPageView = true
+            pageViewFolderIds.addAll(folderIds)
             sendLog(
                 action = EmbedAction.pageView,
                 info = JSONObject().put("folderIds", JSONArray(folderIds)),
                 baseUrl = baseUrl,
             )
         }
+    }
+
+    /**
+     * Adds folders the App placed with EmbedWidgetView(folderId = ...) to the current page, so they
+     * get EMBED_VIEW and DWELL_TIME like pageBundle widgets. Each folder gets one PAGE_VIEW per page
+     * session (the web script also logs manually placed containers). Ignored when the page is not
+     * the current analytics page.
+     */
+    @Synchronized
+    fun addFolders(widgets: List<EmbedWidgetItem>, pageUrl: String, baseUrl: String) {
+        if (currentPageUrl != pageUrl || widgets.isEmpty()) return
+        val byId = LinkedHashMap(folderById)
+        val newPageViewIds = mutableListOf<String>()
+        widgets.forEach { widget ->
+            if (widget.folderId.isBlank()) return@forEach
+            byId[widget.folderId] = widget
+            if (pageViewFolderIds.add(widget.folderId)) newPageViewIds += widget.folderId
+        }
+        folderById = byId
+        folderIds = byId.keys.toList()
+        if (newPageViewIds.isEmpty()) return
+        hasLoggedPageView = true
+        sendLog(
+            action = EmbedAction.pageView,
+            info = JSONObject().put("folderIds", JSONArray(newPageViewIds)),
+            baseUrl = currentBaseUrl ?: baseUrl,
+        )
     }
 
     @Synchronized
@@ -193,6 +230,7 @@ internal object EmbedAnalyticsTracker {
         folderIds = emptyList()
         loggedEmbedFolderIds = mutableSetOf()
         hasLoggedPageView = false
+        pageViewFolderIds = mutableSetOf()
         startTimeMs = null
         startWidgetTimeMs = null
         dwellTimeSent = false

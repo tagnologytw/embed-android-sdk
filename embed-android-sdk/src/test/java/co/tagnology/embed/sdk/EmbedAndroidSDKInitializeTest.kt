@@ -253,7 +253,7 @@ class EmbedAndroidSDKInitializeTest {
     @Test
     fun unparseableUrlShouldReturn422WithoutSendingRequest() = runBlocking {
         val error = EmbedAndroidSDK.initialize(
-            "https://shop.example.com/AboutUs",
+            "https://shop.example.com/SalePage/Index",
             mid,
             secret,
             baseUrl,

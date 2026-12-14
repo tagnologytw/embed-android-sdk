@@ -13,6 +13,30 @@ enum class EmbedPosition {
     FIXED_TOP_RIGHT,
     FIXED_CENTER_LEFT,
     FIXED_CENTER_RIGHT,
+
+    /**
+     * 首頁／自訂頁由 App 自行放置的內容牆（EmbedWidgetView(folderId = ...)）。
+     * 只出現在 onClick / 連結點擊回報的 position 與 EMBED_VIEW 的 embedLocation，
+     * 傳給 EmbedWidgetView(position = CUSTOMIZED) 不會有資料（204）。與網頁 91app.js 的 CUSTOMIZED 相同。
+     */
+    CUSTOMIZED,
+}
+
+/**
+ * The kind of page passed to EmbedAndroidSDK.initialize(pageUrl, ...).
+ * - PRODUCT / CATEGORY: widgets come from pageBundle and are shown with EmbedWidgetView(position = ...).
+ * - HOME / CUSTOM: the App places each widget itself with EmbedWidgetView(folderId = ...);
+ *   FloatingMedia (FIXED_*) is not supported on these pages.
+ */
+enum class EmbedPageType {
+    PRODUCT,
+    CATEGORY,
+    HOME,
+    CUSTOM;
+
+    /** true for pages whose widgets are placed by the App with EmbedWidgetView(folderId = ...). */
+    val placesWidgetsByFolderId: Boolean
+        get() = this == HOME || this == CUSTOM
 }
 
 /**
@@ -43,6 +67,8 @@ internal fun embedPositionForFloatingMediaPosition(value: String?): EmbedPositio
 /**
  * @property statusCode 204 no data, 403 App SDK not enabled, 408 timeout, 422 bad input,
  *           428 not initialized, 500 other errors.
+ * @property folderId The folder of an EmbedWidgetView(folderId = ...) that failed; null for
+ *           position views. For a folderId view [position] is CUSTOMIZED.
  * @property errorCode Server error code when there is one, e.g.
  *           EmbedAndroidSDK.ERROR_CODE_APP_SDK_DISABLED ("APP_SDK_DISABLED") with statusCode 403.
  */
@@ -52,6 +78,7 @@ data class EmbedWidgetLoadError(
     val pageUrl: String,
     val position: EmbedPosition,
     val errorCode: String? = null,
+    val folderId: String? = null,
 )
 
 /**
@@ -86,3 +113,6 @@ data class EmbedWidgetItem(
     /** pageBundle embedLocation as sent (utm_medium of the click tracking URL, like the web). */
     val embedLocation: String? = null,
 )
+
+/** A load failure with its EmbedWidgetLoadError statusCode. */
+internal class EmbedLoadException(val statusCode: Int, message: String) : Exception(message)
