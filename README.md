@@ -155,7 +155,7 @@ DisposableEffect(Unit) {
 
 ## 變更記錄
 
-### v1.0.13（未發佈）
+### v1.0.13（2026-12-14）
 
 - 新增：首頁／自訂頁置入（與 iOS SDK 1.0.22 相同）。見 [首頁／自訂頁置入](#-首頁自訂頁置入v1013-新增)。
   - 新增 `EmbedWidgetView(folderId, pageUrl, onError, onClick)`（4 個參數皆必填）：App 自己決定位置放一面內容牆。SDK 以 `GET /widget/embedMedia?folderId=...&limit=1` 確認內容牆存在且有素材才顯示；不存在、沒有素材或是影音浮窗時高度為 0 並呼叫 `onError`（204）。
@@ -289,18 +289,18 @@ DisposableEffect(Unit) {
 
 本專案已加入 `jitpack.yml`，使用 JDK 17 建置 SDK module。
 
-### 發版步驟（v1.0.12）
+### 發版步驟（v1.0.13）
 
 ```bash
 git checkout main
 git pull --ff-only origin main
-git tag v1.0.12
-git push origin v1.0.12
+git tag v1.0.13
+git push origin v1.0.13
 ```
 
 到 JitPack 確認建置：
 
-- `https://jitpack.io/#tagnologytw/embed-android-sdk/v1.0.12`
+- `https://jitpack.io/#tagnologytw/embed-android-sdk/v1.0.13`
 
 ### 使用方式
 
@@ -311,7 +311,7 @@ maven { url = uri("https://jitpack.io") }
 
 ```kotlin
 // app module dependency
-implementation("com.github.tagnologytw:embed-android-sdk:v1.0.12")
+implementation("com.github.tagnologytw:embed-android-sdk:v1.0.13")
 ```
 
 ## 使用方式（SDK）
