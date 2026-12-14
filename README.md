@@ -75,7 +75,15 @@ EmbedAndroidSDK.setLinkClickHandler(click -> {
 adb shell am start -n co.tagnology.embed.demo/.MainActivity --es startScreen home --ez nativeProductLinks true
 ```
 
-首頁放了 3 面內容牆（精選動態、固定網格、櫥窗）與 1 個不支援的影音浮窗（只回 onError 204、不佔空間）；右上「追蹤紀錄」列出 App 收到的 onClick、商品連結 trackingUrl 與離開頁面事件；首頁底部可進入自訂頁。程式碼：[`demo/src/main/java/co/tagnology/embed/demo/HomePageExample.kt`](demo/src/main/java/co/tagnology/embed/demo/HomePageExample.kt)。
+首頁放了 3 面內容牆（精選動態、固定網格、櫥窗）與 1 個不支援的影音浮窗（只回 onError 204、不佔空間）；右上「追蹤紀錄」列出 App 收到的 onClick、商品連結 trackingUrl 與離開頁面事件；首頁底部可進入自訂頁。
+
+**Demo 程式碼位置**（repo：<https://github.com/tagnologytw/embed-android-sdk>，`main` 分支）：
+
+| 檔案 | 內容 |
+|---|---|
+| [`demo/src/main/java/co/tagnology/embed/demo/HomePageExample.kt`](https://github.com/tagnologytw/embed-android-sdk/blob/main/demo/src/main/java/co/tagnology/embed/demo/HomePageExample.kt) | 首頁與自訂頁置入範例：`initialize`、`EmbedWidgetView(folderId, ...)`、`notifyPageDidLeave()`、onError／onClick 與追蹤紀錄面板 |
+| [`demo/src/main/java/co/tagnology/embed/demo/MainActivity.kt`](https://github.com/tagnologytw/embed-android-sdk/blob/main/demo/src/main/java/co/tagnology/embed/demo/MainActivity.kt) | `setLinkClickHandler`：商品連結 trackingUrl（`utm_medium=LINK`）與開啟原生商品頁 |
+| [`demo/src/main/java/co/tagnology/embed/demo/EcommerceDemoPage.kt`](https://github.com/tagnologytw/embed-android-sdk/blob/main/demo/src/main/java/co/tagnology/embed/demo/EcommerceDemoPage.kt) | demo 入口：商品頁上方「前往首頁置入範例」按鈕 |
 
 ### 串接步驟
 
